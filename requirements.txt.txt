@@ -1,0 +1,7 @@
+streamlit
+requests
+yfinance
+torch
+torchvision
+transformers
+pillow

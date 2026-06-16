@@ -1,0 +1,84 @@
+import streamlit as st
+import requests
+import yfinance as yf
+from transformers import ViltProcessor, ViltForQuestionAnswering
+from PIL import Image
+import torch
+from io import BytesIO
+
+# ---------------- LOAD MODEL ----------------
+@st.cache_resource
+def load_model():
+    processor = ViltProcessor.from_pretrained("dandelin/vilt-b32-finetuned-vqa")
+    model = ViltForQuestionAnswering.from_pretrained("dandelin/vilt-b32-finetuned-vqa")
+    return processor, model
+
+processor, model = load_model()
+
+# ---------------- WEATHER ----------------
+def get_weather(city):
+    api_key = '84190506d5bf0843188d4a9531d7117c'
+    url = f"http://api.openweathermap.org/data/2.5/weather?q={city}&appid={api_key}&units=metric"
+
+    res = requests.get(url)
+    if res.status_code == 200:
+        data = res.json()
+        return f"{city}: {data['weather'][0]['description']}, Temp: {data['main']['temp']}°C"
+    return "Weather data not found"
+
+
+# ---------------- STOCK ----------------
+def get_stock_price(ticker):
+    stock = yf.Ticker(ticker)
+    data = stock.history(period="1d")
+
+    if not data.empty:
+        return f"{ticker}: ${data['Close'].iloc[-1]:.2f}"
+    return "Stock data not found"
+
+
+# ---------------- VQA ----------------
+def get_vqa(image, question):
+    inputs = processor(image, question, return_tensors="pt")
+
+    with torch.no_grad():
+        outputs = model(**inputs)
+        idx = outputs.logits.argmax(-1).item()
+
+    return model.config.id2label[idx]
+
+
+# ---------------- UI ----------------
+st.title("🌦📈🖼 WSV AI Multi Assistant")
+
+menu = st.sidebar.selectbox(
+    "Choose Feature",
+    ["Weather", "Stock Price", "Visual Q&A"]
+)
+
+# ---------------- WEATHER UI ----------------
+if menu == "Weather":
+    city = st.text_input("Enter City")
+
+    if st.button("Get Weather"):
+        st.success(get_weather(city))
+
+# ---------------- STOCK UI ----------------
+elif menu == "Stock Price":
+    ticker = st.text_input("Enter Stock Symbol (e.g., AAPL, TCS.NS)")
+
+    if st.button("Get Stock Price"):
+        st.success(get_stock_price(ticker))
+
+# ---------------- VQA UI ----------------
+elif menu == "Visual Q&A":
+    uploaded_file = st.file_uploader("Upload Image", type=["jpg", "png", "jpeg"])
+    question = st.text_input("Ask a question about image")
+
+    if uploaded_file is not None:
+        image = Image.open(uploaded_file)
+        st.image(image, caption="Uploaded Image", use_column_width=True)
+
+        if st.button("Get Answer"):
+            answer = get_vqa(image, question)
+            st.success(f"Answer: {answer}")
